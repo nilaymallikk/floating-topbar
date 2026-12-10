@@ -74,3 +74,27 @@ test('prefs.js ALL_KEYS covers every key defined in the GSettings schema', () =>
         assert.match(prefsSrc, new RegExp(`'${key}'`), `prefs.js missing key ${key} in ALL_KEYS/UI`);
     }
 });
+
+test('stylesheet.css uses valid single St box-shadow rules without large popover blurs', () => {
+    const css = readFileSync(join(ROOT, 'stylesheet.css'), 'utf8');
+    const shadowMatches = [...css.matchAll(/box-shadow\s*:\s*([^;]+);/g)];
+    assert.ok(shadowMatches.length > 0);
+    for (const [, rawValue] of shadowMatches) {
+        const withoutRgba = rawValue.replace(/rgba?\([^)]*\)/g, 'color');
+        assert.doesNotMatch(
+            withoutRgba,
+            /,/,
+            `GNOME Shell St does not support comma-separated box-shadow values: ${rawValue}`,
+        );
+        const tokens = withoutRgba.replace(/\binset\b/g, '').trim().split(/\s+/);
+        if (tokens.length >= 4) {
+            const blurPx = Number.parseFloat(tokens[2]);
+            if (Number.isFinite(blurPx)) {
+                assert.ok(
+                    blurPx <= 10,
+                    `Large box-shadow blur (${blurPx}px) stalls BoxPointer offscreen rendering: ${rawValue}`,
+                );
+            }
+        }
+    }
+});

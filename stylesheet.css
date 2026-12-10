@@ -262,21 +262,29 @@
 
 /* ============================================================================
  * Aesthetic Glassy Popovers & Quick Settings matching #21232e + #99c1c8
+ * St only supports a single shadow per box-shadow rule (comma-separated shadows
+ * log "Ignoring excess values in shadow definition"), and large blur radii
+ * force slow CPU offscreen blurs inside animated BoxPointer surfaces.
  * ============================================================================ */
+
+.popup-menu-boxpointer,
+.candidate-popup-boxpointer {
+  -arrow-rise: 4px;
+}
 
 .popup-menu-content,
 .candidate-popup-content {
-  background-color: rgba(29, 31, 42, 0.86);
+  background-color: rgba(29, 31, 42, 0.94);
   border: 1px solid rgba(148, 158, 182, 0.24);
   border-radius: 18px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52),
-              inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.34);
   color: rgba(226, 230, 240, 0.96);
 }
 
 .popup-menu-item {
   border-radius: 10px;
   color: rgba(222, 226, 236, 0.94);
+  transition-duration: 0ms;
 }
 
 .popup-menu-item:hover,
@@ -289,14 +297,10 @@
   background-color: rgba(255, 255, 255, 0.10);
 }
 
-/* Quick Settings container */
+/* Quick Settings container shares the actor with .popup-menu-content */
 .quick-settings {
   padding: 16px;
-  border-radius: 22px;
-  background-color: rgba(29, 31, 42, 0.86);
-  border: 1px solid rgba(148, 158, 182, 0.25);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.56),
-              inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  border-radius: 18px;
 }
 
 .quick-settings-grid {
@@ -307,46 +311,54 @@
 /* Top bar action circles & battery chip inside Quick Settings */
 .quick-settings .icon-button,
 .quick-settings .button {
-  background-color: rgba(255, 255, 255, 0.07);
+  background-color: rgba(255, 255, 255, 0.08);
   color: rgba(224, 228, 238, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.10);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  box-shadow: none;
+  transition-duration: 0ms;
 }
 
 .quick-settings .icon-button:hover,
 .quick-settings .button:hover {
-  background-color: rgba(255, 255, 255, 0.13);
+  background-color: rgba(255, 255, 255, 0.14);
   border-color: rgba(255, 255, 255, 0.18);
   color: #ffffff;
 }
 
 .quick-settings .icon-button:active,
 .quick-settings .button:active {
-  background-color: rgba(255, 255, 255, 0.18);
+  background-color: rgba(255, 255, 255, 0.20);
 }
 
 /* Inactive Quick Toggle pills */
 .quick-toggle,
 .quick-toggle-has-menu .quick-toggle,
 .quick-toggle-has-menu .quick-toggle-menu-button {
-  background-color: rgba(255, 255, 255, 0.065);
+  background-color: rgba(255, 255, 255, 0.08);
   color: rgba(220, 224, 236, 0.94);
   border: none;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  box-shadow: none;
+  transition-duration: 0ms;
 }
 
 .quick-toggle:hover,
 .quick-toggle-has-menu .quick-toggle:hover,
 .quick-toggle-has-menu .quick-toggle-menu-button:hover {
-  background-color: rgba(255, 255, 255, 0.12);
+  background-color: rgba(255, 255, 255, 0.14);
   color: #ffffff;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15);
+  box-shadow: none;
 }
 
 .quick-toggle:active,
 .quick-toggle-has-menu .quick-toggle:active,
 .quick-toggle-has-menu .quick-toggle-menu-button:active {
-  background-color: rgba(255, 255, 255, 0.17);
+  background-color: rgba(255, 255, 255, 0.20);
+}
+
+.quick-toggle:focus,
+.quick-toggle-has-menu .quick-toggle:focus,
+.quick-toggle-has-menu .quick-toggle-menu-button:focus {
+  box-shadow: inset 0 0 0 2px rgba(153, 193, 200, 0.65);
 }
 
 .quick-toggle .quick-toggle-subtitle {
@@ -356,17 +368,16 @@
 /* Active (checked) Quick Toggle pills — glassy icy-cyan tint matching #99c1c8 */
 .quick-toggle:checked,
 .quick-toggle-has-menu .quick-toggle:checked {
-  background-color: rgba(153, 193, 200, 0.24);
+  background-color: rgba(153, 193, 200, 0.26);
   color: #e6f4f7;
-  box-shadow: inset 0 0 0 1px rgba(153, 193, 200, 0.46),
-              inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: none;
 }
 
 .quick-toggle:checked:hover,
 .quick-toggle-has-menu .quick-toggle:checked:hover {
-  background-color: rgba(153, 193, 200, 0.32);
+  background-color: rgba(153, 193, 200, 0.34);
   color: #ffffff;
-  box-shadow: inset 0 0 0 1px rgba(153, 193, 200, 0.60);
+  box-shadow: none;
 }
 
 .quick-toggle:checked .quick-toggle-subtitle {
@@ -374,22 +385,22 @@
 }
 
 .quick-toggle-has-menu .quick-toggle-menu-button:checked {
-  background-color: rgba(153, 193, 200, 0.30);
+  background-color: rgba(153, 193, 200, 0.32);
   color: #e6f4f7;
-  box-shadow: inset 0 0 0 1px rgba(153, 193, 200, 0.46);
+  box-shadow: none;
 }
 
 .quick-toggle-has-menu .quick-toggle-menu-button:checked:hover {
-  background-color: rgba(153, 193, 200, 0.38);
+  background-color: rgba(153, 193, 200, 0.40);
   color: #ffffff;
 }
 
 .quick-toggle-has-menu .quick-toggle-separator {
-  background-color: rgba(255, 255, 255, 0.12);
+  background-color: rgba(255, 255, 255, 0.14);
 }
 
 .quick-toggle-has-menu:checked .quick-toggle-separator {
-  background-color: rgba(153, 193, 200, 0.36);
+  background-color: rgba(153, 193, 200, 0.42);
 }
 
 /* Sliders (Volume & Brightness) */
@@ -422,10 +433,10 @@
 
 /* Expanded sub-menus inside Quick Settings (Wi-Fi networks, Power Mode, etc.) */
 .quick-toggle-menu {
-  background-color: rgba(22, 24, 34, 0.82);
-  border: 1px solid rgba(148, 158, 182, 0.20);
+  background-color: rgba(22, 24, 34, 0.94);
+  border: none;
   border-radius: 16px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-shadow: none;
 }
 
 .quick-toggle-menu .header .icon {
