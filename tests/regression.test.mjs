@@ -39,3 +39,38 @@ test('prefs.js Adw.PreferencesGroup titles escape ampersands for Pango markup', 
         );
     }
 });
+
+test('extension.js uses InjectionManager for Panel vfunc_allocate and cleans up classes', () => {
+    const src = readFileSync(join(ROOT, 'extension.js'), 'utf8');
+    assert.match(src, /new\s+InjectionManager\(\)/);
+    assert.match(src, /overrideMethod\([^,]+,\s*'vfunc_allocate'/);
+    assert.match(src, /this\._injectionManager\.clear\(\)/);
+    assert.match(src, /Pango\.EllipsizeMode\.NONE/);
+    assert.match(src, /floating-topbar-compact/);
+    assert.match(src, /floating-topbar-dense/);
+    assert.match(src, /GLib\.idle_add/);
+});
+
+test('stylesheet.css compacts indicators, Vitals, and clock while preserving Space Bar pill padding', () => {
+    const css = readFileSync(join(ROOT, 'stylesheet.css'), 'utf8');
+    assert.match(css, /\.floating-topbar-compact\s+\.panel-status-indicators-box\s+\.panel-status-indicators-box/);
+    assert.match(css, /\.floating-topbar-compact\s+\.vitals-panel-menu/);
+    assert.match(css, /\.floating-topbar-compact-clock\s+\.panel-button\.clock-display\s+\.clock-display-box\s+\.clock/);
+    assert.match(
+        css,
+        /\.floating-topbar-compact\s+\.panel-button\.space-bar\.workspace-label[\s\S]*?-natural-hpadding:\s*0px\s*!important;/,
+    );
+});
+
+test('prefs.js ALL_KEYS covers every key defined in the GSettings schema', () => {
+    const schemaXml = readFileSync(
+        join(ROOT, 'schemas/org.gnome.shell.extensions.floating-topbar.gschema.xml'),
+        'utf8',
+    );
+    const prefsSrc = readFileSync(join(ROOT, 'prefs.js'), 'utf8');
+    const schemaKeys = [...schemaXml.matchAll(/<key\s+name="([^"]+)"/g)].map(m => m[1]);
+    assert.ok(schemaKeys.length >= 16);
+    for (const key of schemaKeys) {
+        assert.match(prefsSrc, new RegExp(`'${key}'`), `prefs.js missing key ${key} in ALL_KEYS/UI`);
+    }
+});

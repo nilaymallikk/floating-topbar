@@ -11,6 +11,7 @@ Floating rounded translucent top bar extension for GNOME Shell 51 with live cust
   - Text & icon color
   - Corner radius, bar height, and vertical/horizontal floating margins
   - Toggles for inline Volume %, Wi-Fi signal %, and Bluetooth battery % labels
+  - **Compact & Responsive** controls: item spacing density (`Normal` / `Compact` / `Ultra-compact`), compact date & time, and responsive full-width allocation with crowding protection so numbers never hide when new apps open
   - One-click **Reset to defaults**
 - **Glassy Quick Settings & popovers** styled in `stylesheet.css`.
 
@@ -38,5 +39,5 @@ gnome-extensions prefs floating-topbar@nilaymallik.local
 
 ```bash
 glib-compile-schemas --strict schemas/
-node --test tests/styleBuilder.test.mjs
+node --test tests/*.test.mjs
 ```

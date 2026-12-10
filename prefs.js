@@ -19,6 +19,15 @@ const ALL_KEYS = [
     'show-volume-percentage',
     'show-wifi-percentage',
     'show-bluetooth-percentage',
+    'layout-density',
+    'compact-clock',
+    'responsive-layout',
+];
+
+const DENSITY_OPTIONS = [
+    {id: 'normal', label: 'Normal'},
+    {id: 'compact', label: 'Compact'},
+    {id: 'ultra-compact', label: 'Ultra-compact'},
 ];
 
 function serializeRgba(rgba, withAlpha) {
@@ -154,8 +163,39 @@ export default class FloatingTopBarPreferences extends ExtensionPreferences {
         };
 
         const addSwitchRow = (group, {key, title, subtitle}) => {
-            const row = new Adw.SwitchRow({title, subtitle});
+            const row = new Adw.SwitchRow({title, subtitle, use_markup: false});
             settings.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT);
+            group.add(row);
+        };
+
+        const addComboRow = (group, {key, title, subtitle, options}) => {
+            const model = Gtk.StringList.new(options.map(opt => opt.label));
+            const row = new Adw.ComboRow({
+                title,
+                subtitle,
+                model,
+                use_markup: false,
+            });
+
+            let syncing = false;
+            const loadFromSettings = () => {
+                syncing = true;
+                const current = settings.get_string(key);
+                const idx = options.findIndex(opt => opt.id === current);
+                row.set_selected(idx >= 0 ? idx : 0);
+                syncing = false;
+            };
+            loadFromSettings();
+
+            row.connect('notify::selected', () => {
+                if (syncing)
+                    return;
+                const opt = options[row.get_selected()];
+                if (opt && settings.get_string(key) !== opt.id)
+                    settings.set_string(key, opt.id);
+            });
+
+            signalIds.push(settings.connect(`changed::${key}`, loadFromSettings));
             group.add(row);
         };
 
@@ -240,6 +280,30 @@ export default class FloatingTopBarPreferences extends ExtensionPreferences {
             subtitle: 'Horizontal floating gap from screen edges',
             lower: 0,
             upper: 48,
+        });
+
+        // ── Compact & Responsive ──────────────────────────────────────────────
+        const compactGroup = new Adw.PreferencesGroup({
+            title: 'Compact &amp; Responsive',
+            description: 'Reduce gaps between bar items and adapt layout when new apps open.',
+        });
+        page.add(compactGroup);
+
+        addComboRow(compactGroup, {
+            key: 'layout-density',
+            title: 'Item spacing density',
+            subtitle: 'Tighten gaps across Quick Settings, Vitals, date, and tray icons',
+            options: DENSITY_OPTIONS,
+        });
+        addSwitchRow(compactGroup, {
+            key: 'compact-clock',
+            title: 'Compact date & time',
+            subtitle: 'Remove wide spacing between date and time and trim clock padding',
+        });
+        addSwitchRow(compactGroup, {
+            key: 'responsive-layout',
+            title: 'Responsive width & overflow protection',
+            subtitle: 'Expand into unused bar space and auto-tighten when crowded so numbers stay visible',
         });
 
         // ── Inline Percentages ────────────────────────────────────────────────

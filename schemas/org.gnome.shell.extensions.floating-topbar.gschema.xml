@@ -85,5 +85,28 @@
       <summary>Show Bluetooth battery percentage</summary>
       <description>Display inline battery percentage for connected Bluetooth peripherals.</description>
     </key>
+
+    <key name="layout-density" type="s">
+      <choices>
+        <choice value="normal"/>
+        <choice value="compact"/>
+        <choice value="ultra-compact"/>
+      </choices>
+      <default>'compact'</default>
+      <summary>Top bar item density</summary>
+      <description>Spacing density preset for top bar indicators, Vitals, and status buttons.</description>
+    </key>
+
+    <key name="compact-clock" type="b">
+      <default>true</default>
+      <summary>Compact date and time</summary>
+      <description>Collapse wide spacing between date and time and trim clock padding.</description>
+    </key>
+
+    <key name="responsive-layout" type="b">
+      <default>true</default>
+      <summary>Responsive bar allocation</summary>
+      <description>Allow side boxes to expand into unused bar space, shift the center box dynamically, and tighten spacing under crowding so numbers stay visible.</description>
+    </key>
   </schema>
 </schemalist>

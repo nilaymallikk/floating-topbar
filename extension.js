@@ -4,13 +4,20 @@ import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Gvc from 'gi://Gvc';
 import NM from 'gi://NM';
+import Pango from 'gi://Pango';
 import St from 'gi://St';
 import UPowerGlib from 'gi://UPowerGlib';
 
-import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as Panel from 'resource:///org/gnome/shell/ui/panel.js';
 import * as Volume from 'resource:///org/gnome/shell/ui/status/volume.js';
 
+import {
+    compactClockText,
+    computeNextDenseState,
+    computePanelBoxesLayout,
+} from './layoutHelper.js';
 import {buildPanelStylesheet} from './styleBuilder.js';
 
 export default class FloatingTopBarExtension extends Extension {
@@ -51,6 +58,24 @@ export default class FloatingTopBarExtension extends Extension {
         this._upClientSignals = [];
         this._upDevSignals = [];
 
+        this._injectionManager = new InjectionManager();
+        this._responsiveActive = false;
+        this._isDense = false;
+        this._denseIdleId = 0;
+        this._pendingDense = false;
+
+        this._dateMenu = null;
+        this._clockDisplay = null;
+        this._clockTextSignal = 0;
+        this._clockParentSignal = 0;
+        this._indicatorPad = null;
+        this._indicatorPadSignal = 0;
+        this._syncingClockText = false;
+        this._syncingIndicatorPad = false;
+
+        this._batteryLabel = null;
+        this._savedBatteryEllipsize = null;
+
         this._retrySourceId = 0;
 
         this._settingsSignal = this._settings.connect('changed', () => this._onSettingsChanged());
@@ -63,7 +88,9 @@ export default class FloatingTopBarExtension extends Extension {
 
         Main.panel?.add_style_class_name('floating-topbar-styled');
         this._applyPanelStyle(true);
+        this._attachDateMenu();
         this._attachQuickSettingsLabels();
+        this._syncLayoutMode();
     }
 
     disable() {
@@ -71,6 +98,14 @@ export default class FloatingTopBarExtension extends Extension {
             GLib.Source.remove(this._retrySourceId);
             this._retrySourceId = 0;
         }
+        this._cancelPendingDenseUpdate();
+
+        if (this._injectionManager) {
+            this._injectionManager.clear();
+            this._injectionManager = null;
+        }
+        this._responsiveActive = false;
+        this._isDense = false;
 
         if (this._settings && this._settingsSignal) {
             this._settings.disconnect(this._settingsSignal);
@@ -82,17 +117,31 @@ export default class FloatingTopBarExtension extends Extension {
         }
         this._settings = null;
 
-        Main.panel?.remove_style_class_name('floating-topbar-styled');
+        if (Main.panel) {
+            Main.panel.remove_style_class_name('floating-topbar-styled');
+            for (const cls of [
+                'floating-topbar-compact',
+                'floating-topbar-ultra',
+                'floating-topbar-compact-clock',
+                'floating-topbar-dense',
+            ]) {
+                Main.panel.remove_style_class_name(cls);
+            }
+        }
         this._unloadPanelStylesheet();
         this._themeContext = null;
 
+        this._restoreBatteryEllipsize();
+        this._detachDateMenu();
         this._detachVolume();
         this._detachWifi();
         this._detachBluetooth();
+        Main.panel?.queue_relayout();
     }
 
     _onSettingsChanged() {
         this._applyPanelStyle(false);
+        this._syncLayoutMode();
         this._syncVolume();
         this._syncWifi();
         this._syncBluetooth();
@@ -179,6 +228,8 @@ export default class FloatingTopBarExtension extends Extension {
     }
 
     _attachQuickSettingsLabels() {
+        this._attachDateMenu();
+
         const qs = Main.panel.statusArea.quickSettings;
         // QuickSettings populates indicators asynchronously during shell startup
         if (!qs || !qs._volumeOutput || !qs._network) {
@@ -194,6 +245,291 @@ export default class FloatingTopBarExtension extends Extension {
         this._attachWifi(qs._network);
         if (qs._bluetooth)
             this._attachBluetooth(qs._bluetooth);
+        this._syncBatteryEllipsize();
+    }
+
+    // ── Compact & Responsive Layout ───────────────────────────────────────────
+    _syncLayoutMode() {
+        if (!this._settings || !Main.panel)
+            return;
+
+        const density = this._settings.get_string('layout-density');
+        const compactClock = this._settings.get_boolean('compact-clock');
+        const responsive = this._settings.get_boolean('responsive-layout');
+
+        const toggleClass = (cls, enabled) => {
+            if (enabled)
+                Main.panel.add_style_class_name(cls);
+            else
+                Main.panel.remove_style_class_name(cls);
+        };
+
+        toggleClass('floating-topbar-compact', density === 'compact' || density === 'ultra-compact');
+        toggleClass('floating-topbar-ultra', density === 'ultra-compact');
+        toggleClass('floating-topbar-compact-clock', compactClock);
+
+        if (!responsive || density === 'ultra-compact') {
+            this._cancelPendingDenseUpdate();
+            this._setDenseClass(false);
+        }
+
+        this._syncDateMenu();
+        this._syncBatteryEllipsize();
+        this._syncResponsiveAllocator(responsive);
+        Main.panel.queue_relayout();
+    }
+
+    _syncResponsiveAllocator(enabled) {
+        if (!this._injectionManager)
+            return;
+
+        if (enabled && !this._responsiveActive) {
+            const ext = this;
+            this._injectionManager.overrideMethod(Panel.Panel.prototype, 'vfunc_allocate', original =>
+                function (box) {
+                    return ext._allocatePanel(this, box, original);
+                });
+            this._responsiveActive = true;
+        } else if (!enabled && this._responsiveActive) {
+            this._cancelPendingDenseUpdate();
+            this._injectionManager.clear();
+            this._responsiveActive = false;
+            this._setDenseClass(false);
+        }
+    }
+
+    _allocatePanel(panel, box, original) {
+        if (panel !== Main.panel ||
+            panel.has_style_class_name('unlock-screen') ||
+            panel.has_style_class_name('login-screen') ||
+            !panel._leftBox || !panel._centerBox || !panel._rightBox) {
+            return original.call(panel, box);
+        }
+
+        panel.set_allocation(box);
+
+        const measureBox = boxActor => {
+            if (!boxActor.visible)
+                return [0, 0];
+            if (!boxActor.get_children().some(child => child.visible))
+                return [0, 0];
+            return boxActor.get_preferred_width(-1);
+        };
+
+        const [leftMin, leftNat] = measureBox(panel._leftBox);
+        const [centerMin, centerNat] = measureBox(panel._centerBox);
+        const [rightMin, rightNat] = measureBox(panel._rightBox);
+
+        const monitor = Main.layoutManager.findMonitorForActor(panel);
+        let centerOffset = 0;
+        if (monitor) {
+            const workArea = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
+            centerOffset = 2 * (workArea.x - monitor.x) + workArea.width - monitor.width;
+        }
+
+        const allocWidth = box.x2 - box.x1;
+        const allocHeight = box.y2 - box.y1;
+        const isRtl = panel.get_text_direction() === Clutter.TextDirection.RTL;
+
+        const layout = computePanelBoxesLayout({
+            allocWidth,
+            allocHeight,
+            leftMin,
+            leftNat,
+            centerMin,
+            centerNat,
+            rightMin,
+            rightNat,
+            centerOffset,
+            isRtl,
+        });
+
+        const applyBox = (actor, rect) => {
+            const childBox = new Clutter.ActorBox();
+            childBox.x1 = rect.x1;
+            childBox.y1 = rect.y1;
+            childBox.x2 = rect.x2;
+            childBox.y2 = rect.y2;
+            actor.allocate(childBox);
+        };
+
+        applyBox(panel._leftBox, layout.leftBox);
+        applyBox(panel._centerBox, layout.centerBox);
+        applyBox(panel._rightBox, layout.rightBox);
+
+        if (this._settings && this._settings.get_string('layout-density') !== 'ultra-compact') {
+            const nextDense = computeNextDenseState(this._isDense, layout.occupancy);
+            if (nextDense !== this._isDense)
+                this._scheduleDenseUpdate(nextDense);
+        }
+    }
+
+    _scheduleDenseUpdate(nextDense) {
+        this._pendingDense = nextDense;
+        if (this._denseIdleId)
+            return;
+        this._denseIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._denseIdleId = 0;
+            this._setDenseClass(this._pendingDense);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _cancelPendingDenseUpdate() {
+        if (this._denseIdleId) {
+            GLib.Source.remove(this._denseIdleId);
+            this._denseIdleId = 0;
+        }
+    }
+
+    _setDenseClass(dense) {
+        if (!Main.panel)
+            return;
+        const density = this._settings?.get_string('layout-density') ?? 'normal';
+        const responsive = this._settings?.get_boolean('responsive-layout') ?? false;
+        const shouldBeDense = Boolean(dense && responsive && density !== 'ultra-compact');
+        if (this._isDense === shouldBeDense)
+            return;
+        this._isDense = shouldBeDense;
+        if (shouldBeDense)
+            Main.panel.add_style_class_name('floating-topbar-dense');
+        else
+            Main.panel.remove_style_class_name('floating-topbar-dense');
+    }
+
+    _syncBatteryEllipsize() {
+        const label = Main.panel?.statusArea?.quickSettings?._system?._percentageLabel;
+        if (!label?.clutter_text)
+            return;
+        if (this._batteryLabel !== label) {
+            this._restoreBatteryEllipsize();
+            this._batteryLabel = label;
+            this._savedBatteryEllipsize = label.clutter_text.ellipsize;
+        }
+        const responsive = this._settings?.get_boolean('responsive-layout') ?? false;
+        label.clutter_text.ellipsize = responsive
+            ? Pango.EllipsizeMode.NONE
+            : this._savedBatteryEllipsize;
+    }
+
+    _restoreBatteryEllipsize() {
+        if (this._batteryLabel?.clutter_text && this._savedBatteryEllipsize !== null) {
+            try {
+                this._batteryLabel.clutter_text.ellipsize = this._savedBatteryEllipsize;
+            } catch {
+                // Label may already be disposed
+            }
+        }
+        this._batteryLabel = null;
+        this._savedBatteryEllipsize = null;
+    }
+
+    // ── Compact Date & Time ───────────────────────────────────────────────────
+    _attachDateMenu() {
+        const dateMenu = Main.panel?.statusArea?.dateMenu;
+        if (!dateMenu || this._dateMenu === dateMenu)
+            return;
+
+        this._dateMenu = dateMenu;
+        this._clockDisplay = dateMenu._clockDisplay ?? null;
+        if (this._clockDisplay) {
+            this._clockTextSignal = this._clockDisplay.connect('notify::text', () =>
+                this._onClockTextChanged());
+        }
+        if (dateMenu.container) {
+            this._clockParentSignal = dateMenu.container.connect('notify::parent', () =>
+                this._syncIndicatorPad());
+        }
+        const clockBox = this._clockDisplay?.get_parent();
+        if (clockBox) {
+            const firstChild = clockBox.get_first_child?.();
+            if (firstChild && firstChild !== this._clockDisplay && firstChild !== dateMenu._indicator) {
+                this._indicatorPad = firstChild;
+                this._indicatorPadSignal = firstChild.connect('notify::visible', () =>
+                    this._syncIndicatorPad());
+            }
+        }
+        this._syncDateMenu();
+    }
+
+    _syncDateMenu() {
+        this._onClockTextChanged();
+        this._syncIndicatorPad();
+    }
+
+    _onClockTextChanged() {
+        if (this._syncingClockText || !this._clockDisplay || !this._settings)
+            return;
+
+        const compact = this._settings.get_boolean('compact-clock');
+        const nextText = compact
+            ? compactClockText(this._clockDisplay.text)
+            : this._dateMenu?._clock?.clock;
+
+        if (typeof nextText === 'string' && nextText && nextText !== this._clockDisplay.text) {
+            this._syncingClockText = true;
+            try {
+                this._clockDisplay.text = nextText;
+            } finally {
+                this._syncingClockText = false;
+            }
+        }
+    }
+
+    _syncIndicatorPad() {
+        if (this._syncingIndicatorPad || !this._indicatorPad || !this._dateMenu)
+            return;
+
+        const compact = this._settings?.get_boolean('compact-clock') ?? false;
+        const inCenter = this._dateMenu.container?.get_parent() === Main.panel?._centerBox;
+        const shouldBeVisible = (compact && !inCenter)
+            ? false
+            : Boolean(this._dateMenu._indicator?.visible);
+
+        if (this._indicatorPad.visible !== shouldBeVisible) {
+            this._syncingIndicatorPad = true;
+            try {
+                this._indicatorPad.visible = shouldBeVisible;
+            } finally {
+                this._syncingIndicatorPad = false;
+            }
+        }
+    }
+
+    _detachDateMenu() {
+        if (this._clockTextSignal && this._clockDisplay) {
+            GObject.signal_handler_disconnect(this._clockDisplay, this._clockTextSignal);
+            this._clockTextSignal = 0;
+        }
+        if (this._clockParentSignal && this._dateMenu?.container) {
+            GObject.signal_handler_disconnect(this._dateMenu.container, this._clockParentSignal);
+            this._clockParentSignal = 0;
+        }
+        if (this._indicatorPadSignal && this._indicatorPad) {
+            GObject.signal_handler_disconnect(this._indicatorPad, this._indicatorPadSignal);
+            this._indicatorPadSignal = 0;
+        }
+
+        if (this._clockDisplay && this._dateMenu?._clock?.clock) {
+            try {
+                const raw = this._dateMenu._clock.clock;
+                if (raw && raw !== this._clockDisplay.text)
+                    this._clockDisplay.text = raw;
+            } catch {
+                // Clock label may already be disposed
+            }
+        }
+        if (this._indicatorPad && this._dateMenu) {
+            try {
+                this._indicatorPad.visible = Boolean(this._dateMenu._indicator?.visible);
+            } catch {
+                // Ignore if disposed
+            }
+        }
+
+        this._indicatorPad = null;
+        this._clockDisplay = null;
+        this._dateMenu = null;
     }
 
     // ── Volume % ──────────────────────────────────────────────────────────────
@@ -207,6 +543,7 @@ export default class FloatingTopBarExtension extends Extension {
             y_align: Clutter.ActorAlign.CENTER,
             visible: false,
         });
+        this._volLabel.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
         if (volOutput._indicator) {
             volOutput.insert_child_above(this._volLabel, volOutput._indicator);
             this._volIconSignal = volOutput._indicator.connect('notify::visible', () =>
@@ -295,6 +632,7 @@ export default class FloatingTopBarExtension extends Extension {
             y_align: Clutter.ActorAlign.CENTER,
             visible: false,
         });
+        this._wifiLabel.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
         if (netIndicator._primaryIndicator) {
             netIndicator.insert_child_above(this._wifiLabel, netIndicator._primaryIndicator);
             this._netIconSignals = [
@@ -422,6 +760,7 @@ export default class FloatingTopBarExtension extends Extension {
             y_align: Clutter.ActorAlign.CENTER,
             visible: false,
         });
+        this._btLabel.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
 
         if (btIndicator._indicator) {
             btIndicator.insert_child_above(this._btLabel, btIndicator._indicator);

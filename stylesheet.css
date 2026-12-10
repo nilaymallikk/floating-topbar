@@ -115,6 +115,152 @@
 }
 
 /* ============================================================================
+ * Compact & Responsive Top Bar Density Modes
+ * ============================================================================ */
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-compact-clock .panel-button.clock-display {
+  margin-right: 0;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-compact-clock .panel-button.clock-display .clock-display-box {
+  spacing: 3px;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-compact-clock .panel-button.clock-display .clock-display-box .clock {
+  border: 0;
+  padding: 0 4px;
+  border-radius: 7px;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-compact .panel-button {
+  -natural-hpadding: 4px !important;
+  -minimum-hpadding: 2px !important;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-compact .panel-status-indicators-box {
+  spacing: 6px;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-compact .panel-status-indicators-box .panel-status-indicators-box {
+  spacing: 2px;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-compact .panel-button .system-status-icon {
+  padding: 0;
+  margin: 0;
+  icon-size: 15px;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-compact .floating-topbar-pct,
+#panelBox #panel.floating-topbar-styled.floating-topbar-compact .power-status StLabel {
+  margin-left: 0;
+  margin-right: 0;
+  font-size: 9.5pt;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-compact .vitals-panel-menu {
+  spacing: 6px;
+  padding: 0;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-compact .vitals-panel-item {
+  spacing: 3px;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-compact .vitals-panel-item .vitals-panel-icon {
+  padding: 0;
+  margin: 0;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-compact .vitals-panel-label {
+  font-size: 9.5pt;
+  padding: 0;
+  margin: 0;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-compact .panel-button.clock-display {
+  font-size: 10pt;
+}
+
+/* Ultra-compact preset and responsive crowding fallback (.floating-topbar-dense) */
+#panelBox #panel.floating-topbar-styled.floating-topbar-ultra .panel-button,
+#panelBox #panel.floating-topbar-styled.floating-topbar-dense .panel-button {
+  -natural-hpadding: 2px !important;
+  -minimum-hpadding: 1px !important;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-ultra .panel-status-indicators-box,
+#panelBox #panel.floating-topbar-styled.floating-topbar-dense .panel-status-indicators-box {
+  spacing: 4px;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-ultra .panel-status-indicators-box .panel-status-indicators-box,
+#panelBox #panel.floating-topbar-styled.floating-topbar-dense .panel-status-indicators-box .panel-status-indicators-box {
+  spacing: 1px;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-ultra .panel-button .system-status-icon,
+#panelBox #panel.floating-topbar-styled.floating-topbar-dense .panel-button .system-status-icon {
+  padding: 0;
+  margin: 0;
+  icon-size: 14px;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-ultra .floating-topbar-pct,
+#panelBox #panel.floating-topbar-styled.floating-topbar-ultra .power-status StLabel,
+#panelBox #panel.floating-topbar-styled.floating-topbar-dense .floating-topbar-pct,
+#panelBox #panel.floating-topbar-styled.floating-topbar-dense .power-status StLabel {
+  margin-left: 0;
+  margin-right: 0;
+  font-size: 9pt;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-ultra .vitals-panel-menu,
+#panelBox #panel.floating-topbar-styled.floating-topbar-dense .vitals-panel-menu {
+  spacing: 4px;
+  padding: 0;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-ultra .vitals-panel-item,
+#panelBox #panel.floating-topbar-styled.floating-topbar-dense .vitals-panel-item {
+  spacing: 2px;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-ultra .vitals-panel-item .vitals-panel-icon,
+#panelBox #panel.floating-topbar-styled.floating-topbar-dense .vitals-panel-item .vitals-panel-icon {
+  padding: 0;
+  margin: 0;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-ultra .vitals-panel-label,
+#panelBox #panel.floating-topbar-styled.floating-topbar-dense .vitals-panel-label {
+  font-size: 9pt;
+  padding: 0;
+  margin: 0;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-ultra .panel-button.clock-display,
+#panelBox #panel.floating-topbar-styled.floating-topbar-dense .panel-button.clock-display {
+  font-size: 9.5pt;
+  margin-right: 0;
+}
+
+#panelBox #panel.floating-topbar-styled.floating-topbar-ultra .panel-button.clock-display .clock-display-box .clock,
+#panelBox #panel.floating-topbar-styled.floating-topbar-dense .panel-button.clock-display .clock-display-box .clock {
+  border: 0;
+  padding: 0 3px;
+  border-radius: 7px;
+}
+
+/* Preserve Space Bar badge flush padding across all density modes */
+#panelBox #panel.floating-topbar-styled.floating-topbar-compact .panel-button.space-bar.workspace-label,
+#panelBox #panel.floating-topbar-styled.floating-topbar-ultra .panel-button.space-bar.workspace-label,
+#panelBox #panel.floating-topbar-styled.floating-topbar-dense .panel-button.space-bar.workspace-label {
+  -natural-hpadding: 0px !important;
+  -minimum-hpadding: 0px !important;
+}
+
+/* ============================================================================
  * Aesthetic Glassy Popovers & Quick Settings matching #21232e + #99c1c8
  * ============================================================================ */
 
