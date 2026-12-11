@@ -1,7 +1,6 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import GObject from 'gi://GObject';
 import Gvc from 'gi://Gvc';
 import NM from 'gi://NM';
 import Pango from 'gi://Pango';
@@ -92,7 +91,6 @@ export default class FloatingTopBarExtension extends Extension {
         this._nmClient = null;
         this._nmSignals = [];
         this._wifiDevice = null;
-        this._wifiDeviceSignal = 0;
         this._wifiAp = null;
         this._wifiApSignal = 0;
         this._netIconSignals = [];
@@ -511,7 +509,7 @@ export default class FloatingTopBarExtension extends Extension {
     _restoreBatteryEllipsize() {
         if (this._batteryLabel) {
             if (this._batteryLabelDestroySignal) {
-                GObject.signal_handler_disconnect(this._batteryLabel, this._batteryLabelDestroySignal);
+                this._batteryLabel.disconnect(this._batteryLabelDestroySignal);
                 this._batteryLabelDestroySignal = 0;
             }
             if (this._batteryLabel.clutter_text && this._savedBatteryEllipsize !== null)
@@ -611,11 +609,11 @@ export default class FloatingTopBarExtension extends Extension {
     _detachDateMenu() {
         if (this._clockDisplay) {
             if (this._clockTextSignal) {
-                GObject.signal_handler_disconnect(this._clockDisplay, this._clockTextSignal);
+                this._clockDisplay.disconnect(this._clockTextSignal);
                 this._clockTextSignal = 0;
             }
             if (this._clockDisplayDestroySignal) {
-                GObject.signal_handler_disconnect(this._clockDisplay, this._clockDisplayDestroySignal);
+                this._clockDisplay.disconnect(this._clockDisplayDestroySignal);
                 this._clockDisplayDestroySignal = 0;
             }
             const raw = this._dateMenu?._clock?.clock;
@@ -624,21 +622,21 @@ export default class FloatingTopBarExtension extends Extension {
         }
         if (this._dateMenu?.container) {
             if (this._clockParentSignal) {
-                GObject.signal_handler_disconnect(this._dateMenu.container, this._clockParentSignal);
+                this._dateMenu.container.disconnect(this._clockParentSignal);
                 this._clockParentSignal = 0;
             }
             if (this._clockParentDestroySignal) {
-                GObject.signal_handler_disconnect(this._dateMenu.container, this._clockParentDestroySignal);
+                this._dateMenu.container.disconnect(this._clockParentDestroySignal);
                 this._clockParentDestroySignal = 0;
             }
         }
         if (this._indicatorPad) {
             if (this._indicatorPadSignal) {
-                GObject.signal_handler_disconnect(this._indicatorPad, this._indicatorPadSignal);
+                this._indicatorPad.disconnect(this._indicatorPadSignal);
                 this._indicatorPadSignal = 0;
             }
             if (this._indicatorPadDestroySignal) {
-                GObject.signal_handler_disconnect(this._indicatorPad, this._indicatorPadDestroySignal);
+                this._indicatorPad.disconnect(this._indicatorPadDestroySignal);
                 this._indicatorPadDestroySignal = 0;
             }
             if (this._dateMenu)
@@ -680,7 +678,7 @@ export default class FloatingTopBarExtension extends Extension {
     _bindVolStream() {
         if (this._volStream) {
             for (const id of this._volStreamSignals)
-                GObject.signal_handler_disconnect(this._volStream, id);
+                this._volStream.disconnect(id);
             this._volStreamSignals = [];
             this._volStream = null;
         }
@@ -720,18 +718,18 @@ export default class FloatingTopBarExtension extends Extension {
     _detachVolume() {
         if (this._volStream) {
             for (const id of this._volStreamSignals)
-                GObject.signal_handler_disconnect(this._volStream, id);
+                this._volStream.disconnect(id);
             this._volStreamSignals = [];
             this._volStream = null;
         }
         if (this._volControl) {
             for (const id of this._volControlSignals)
-                GObject.signal_handler_disconnect(this._volControl, id);
+                this._volControl.disconnect(id);
             this._volControlSignals = [];
             this._volControl = null;
         }
         if (this._volIconSignal && this._volOutput?._indicator) {
-            GObject.signal_handler_disconnect(this._volOutput._indicator, this._volIconSignal);
+            this._volOutput._indicator.disconnect(this._volIconSignal);
             this._volIconSignal = 0;
         }
         if (this._volLabel) {
@@ -784,14 +782,13 @@ export default class FloatingTopBarExtension extends Extension {
 
     _bindWifiDevice() {
         if (this._wifiAp && this._wifiApSignal) {
-            GObject.signal_handler_disconnect(this._wifiAp, this._wifiApSignal);
+            this._wifiAp.disconnect(this._wifiApSignal);
             this._wifiApSignal = 0;
             this._wifiAp = null;
         }
-        if (this._wifiDevice && this._wifiDeviceSignal) {
-            // NM.Device.disconnect() shadows GObject.disconnect()
-            GObject.signal_handler_disconnect(this._wifiDevice, this._wifiDeviceSignal);
-            this._wifiDeviceSignal = 0;
+        if (this._wifiDevice) {
+            // NM.Device.disconnect() shadows GObject.disconnect(); use SignalTracker
+            this._wifiDevice.disconnectObject(this);
             this._wifiDevice = null;
         }
 
@@ -800,8 +797,8 @@ export default class FloatingTopBarExtension extends Extension {
         this._wifiDevice = wifiDevs.find(d => d.get_active_access_point()) ?? wifiDevs[0] ?? null;
 
         if (this._wifiDevice) {
-            this._wifiDeviceSignal = this._wifiDevice.connect('notify::active-access-point', () =>
-                this._bindWifiAp());
+            this._wifiDevice.connectObject('notify::active-access-point', () =>
+                this._bindWifiAp(), this);
             this._bindWifiAp();
         } else {
             this._syncWifi();
@@ -810,7 +807,7 @@ export default class FloatingTopBarExtension extends Extension {
 
     _bindWifiAp() {
         if (this._wifiAp && this._wifiApSignal) {
-            GObject.signal_handler_disconnect(this._wifiAp, this._wifiApSignal);
+            this._wifiAp.disconnect(this._wifiApSignal);
             this._wifiApSignal = 0;
             this._wifiAp = null;
         }
@@ -845,24 +842,23 @@ export default class FloatingTopBarExtension extends Extension {
             this._nmCancellable = null;
         }
         if (this._wifiAp && this._wifiApSignal) {
-            GObject.signal_handler_disconnect(this._wifiAp, this._wifiApSignal);
+            this._wifiAp.disconnect(this._wifiApSignal);
             this._wifiApSignal = 0;
             this._wifiAp = null;
         }
-        if (this._wifiDevice && this._wifiDeviceSignal) {
-            GObject.signal_handler_disconnect(this._wifiDevice, this._wifiDeviceSignal);
-            this._wifiDeviceSignal = 0;
+        if (this._wifiDevice) {
+            this._wifiDevice.disconnectObject(this);
             this._wifiDevice = null;
         }
         if (this._nmClient) {
             for (const id of this._nmSignals)
-                GObject.signal_handler_disconnect(this._nmClient, id);
+                this._nmClient.disconnect(id);
             this._nmSignals = [];
             this._nmClient = null;
         }
         if (this._netIconSignals.length && this._netIndicator?._primaryIndicator) {
             for (const id of this._netIconSignals)
-                GObject.signal_handler_disconnect(this._netIndicator._primaryIndicator, id);
+                this._netIndicator._primaryIndicator.disconnect(id);
         }
         this._netIconSignals = [];
         if (this._wifiLabel) {
@@ -917,7 +913,7 @@ export default class FloatingTopBarExtension extends Extension {
 
     _rebindUpDevices() {
         for (const [dev, id] of this._upDevSignals)
-            GObject.signal_handler_disconnect(dev, id);
+            dev.disconnect(id);
         this._upDevSignals = [];
 
         if (this._upClient) {
@@ -972,21 +968,21 @@ export default class FloatingTopBarExtension extends Extension {
 
     _detachBluetooth() {
         for (const [dev, id] of this._upDevSignals)
-            GObject.signal_handler_disconnect(dev, id);
+            dev.disconnect(id);
         this._upDevSignals = [];
 
         if (this._upClient) {
             for (const id of this._upClientSignals)
-                GObject.signal_handler_disconnect(this._upClient, id);
+                this._upClient.disconnect(id);
             this._upClientSignals = [];
             this._upClient = null;
         }
         if (this._btClientSignal && this._btIndicator?._client) {
-            GObject.signal_handler_disconnect(this._btIndicator._client, this._btClientSignal);
+            this._btIndicator._client.disconnect(this._btClientSignal);
             this._btClientSignal = 0;
         }
         if (this._btIconSignal && this._btIndicator?._indicator) {
-            GObject.signal_handler_disconnect(this._btIndicator._indicator, this._btIconSignal);
+            this._btIndicator._indicator.disconnect(this._btIconSignal);
             this._btIconSignal = 0;
         }
         if (this._btLabel) {
