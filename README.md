@@ -1,6 +1,6 @@
 # Floating Top Bar
 
-Floating rounded translucent top bar extension for GNOME Shell 51 with live customization preferences and inline Volume, Wi-Fi signal, and Bluetooth battery percentage labels.
+Floating rounded translucent top bar extension for GNOME Shell 51 with live customization preferences, compact & responsive layout modes, and inline Volume, Wi-Fi signal, and Bluetooth battery percentage labels.
 
 ## Features
 
@@ -15,24 +15,52 @@ Floating rounded translucent top bar extension for GNOME Shell 51 with live cust
   - One-click **Reset to defaults**
 - **Glassy Quick Settings & popovers** styled in `stylesheet.css`.
 
-## Install
+## Installation
+
+### Option 1: GNOME Extensions (extensions.gnome.org)
+
+Install directly from [GNOME Extensions](https://extensions.gnome.org/extension/EGO_ID_PLACEHOLDER/floating-topbar/) *(replace `EGO_ID_PLACEHOLDER` once the EGO submission is approved)*.
+
+### Option 2: Install from GitHub Release
+
+Download `floating-topbar@nilaymallikk.github.com.shell-extension.zip` from the [GitHub Releases](https://github.com/nilaymallikk/floating-topbar/releases) page, or install directly via CLI:
 
 ```bash
-git clone https://github.com/nilaymallikk/floating-topbar.git ~/Projects/floating-topbar
-cd ~/Projects/floating-topbar
-glib-compile-schemas schemas/
-ln -s ~/Projects/floating-topbar ~/.local/share/gnome-shell/extensions/floating-topbar@nilaymallik.local
-gnome-extensions enable floating-topbar@nilaymallik.local
+curl -LO https://github.com/nilaymallikk/floating-topbar/releases/latest/download/floating-topbar@nilaymallikk.github.com.shell-extension.zip
+gnome-extensions install --force floating-topbar@nilaymallikk.github.com.shell-extension.zip
 ```
 
-Then log out and log back in on Wayland (or restart GNOME Shell on X11) so GNOME Shell loads the updated extension and schema.
+Then log out and log back in on Wayland (or restart GNOME Shell on X11) and enable the extension:
+
+```bash
+gnome-extensions enable floating-topbar@nilaymallikk.github.com
+```
+
+### Option 3: Build & Install from Source
+
+```bash
+git clone https://github.com/nilaymallikk/floating-topbar.git
+cd floating-topbar
+gnome-extensions pack --force \
+  --extra-source=layoutHelper.js \
+  --extra-source=styleBuilder.js \
+  --extra-source=LICENSE \
+  --extra-source=README.md
+gnome-extensions install --force floating-topbar@nilaymallikk.github.com.shell-extension.zip
+```
+
+Then log out and log back in on Wayland (or restart GNOME Shell on X11) and run:
+
+```bash
+gnome-extensions enable floating-topbar@nilaymallikk.github.com
+```
 
 ## Open Preferences
 
 Open **Extensions** (or Extension Manager) and click **Settings / Open extension preferences** on **Floating Top Bar**, or run:
 
 ```bash
-gnome-extensions prefs floating-topbar@nilaymallik.local
+gnome-extensions prefs floating-topbar@nilaymallikk.github.com
 ```
 
 ## Development & Tests
@@ -41,3 +69,7 @@ gnome-extensions prefs floating-topbar@nilaymallik.local
 glib-compile-schemas --strict schemas/
 node --test tests/*.test.mjs
 ```
+
+## License
+
+This project is licensed under the **GNU General Public License v3.0 or later** — see [LICENSE](LICENSE) for details.

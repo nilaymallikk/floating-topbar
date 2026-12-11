@@ -98,3 +98,32 @@ test('stylesheet.css uses valid single St box-shadow rules without large popover
         }
     }
 });
+
+test('metadata.json satisfies extensions.gnome.org submission requirements', () => {
+    const meta = JSON.parse(readFileSync(join(ROOT, 'metadata.json'), 'utf8'));
+    assert.equal(meta.uuid, 'floating-topbar@nilaymallikk.github.com');
+    assert.equal(meta.url, 'https://github.com/nilaymallikk/floating-topbar');
+    assert.equal(meta['settings-schema'], 'org.gnome.shell.extensions.floating-topbar');
+    assert.ok(Array.isArray(meta['shell-version']) && meta['shell-version'].length > 0);
+    assert.equal(Object.hasOwn(meta, 'version'), false, 'Omit version so EGO auto-assigns it');
+});
+
+test('extension.js avoids sync file I/O and /tmp fallback for EGO review', () => {
+    const src = readFileSync(join(ROOT, 'extension.js'), 'utf8');
+    assert.doesNotMatch(src, /\.replace_contents\(/);
+    assert.doesNotMatch(src, /\.delete\(/);
+    assert.doesNotMatch(src, /GLib\.get_tmp_dir/);
+    assert.match(src, /replace_contents_bytes_async/);
+    assert.match(src, /delete_async/);
+});
+
+test('LICENSE and README.md are prepared for EGO and GitHub release', () => {
+    const license = readFileSync(join(ROOT, 'LICENSE'), 'utf8');
+    assert.match(license, /GNU GENERAL PUBLIC LICENSE/);
+    assert.match(license, /Version 3/);
+
+    const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+    assert.match(readme, /floating-topbar@nilaymallikk\.github\.com/);
+    assert.match(readme, /gnome-extensions install/);
+    assert.doesNotMatch(readme, /floating-topbar@nilaymallik\.local/);
+});

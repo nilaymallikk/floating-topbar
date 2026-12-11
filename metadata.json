@@ -1,7 +1,7 @@
 {
-  "uuid": "floating-topbar@nilaymallik.local",
+  "uuid": "floating-topbar@nilaymallikk.github.com",
   "name": "Floating Top Bar",
-  "description": "Floating rounded translucent top bar with compact workspace badge, search button, and inline volume/Wi-Fi percentages",
+  "description": "Customizable floating rounded translucent top bar with compact responsive layout and inline volume, Wi-Fi, and Bluetooth battery percentages",
   "shell-version": [
     "51"
   ],

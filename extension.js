@@ -20,6 +20,49 @@ import {
 } from './layoutHelper.js';
 import {buildPanelStylesheet} from './styleBuilder.js';
 
+function replaceFileBytesAsync(file, bytes, cancellable) {
+    return new Promise((resolve, reject) => {
+        file.replace_contents_bytes_async(
+            bytes,
+            null,
+            false,
+            Gio.FileCreateFlags.REPLACE_DESTINATION,
+            cancellable,
+            (source, res) => {
+                try {
+                    resolve(source.replace_contents_finish(res));
+                } catch (e) {
+                    reject(e);
+                }
+            },
+        );
+    });
+}
+
+function deleteFileAsync(file) {
+    return new Promise((resolve, reject) => {
+        file.delete_async(GLib.PRIORITY_DEFAULT, null, (source, res) => {
+            try {
+                resolve(source.delete_finish(res));
+            } catch (e) {
+                reject(e);
+            }
+        });
+    });
+}
+
+function createNmClientAsync(cancellable) {
+    return new Promise((resolve, reject) => {
+        NM.Client.new_async(cancellable, (_source, res) => {
+            try {
+                resolve(NM.Client.new_finish(res));
+            } catch (e) {
+                reject(e);
+            }
+        });
+    });
+}
+
 export default class FloatingTopBarExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
@@ -28,6 +71,9 @@ export default class FloatingTopBarExtension extends Extension {
         this._themeChangedSignal = 0;
         this._loadedTheme = null;
         this._customStyleFile = null;
+        this._styleFileName = `floating-topbar-${GLib.get_monotonic_time()}.css`;
+        this._styleCancellable = null;
+        this._styleWritePromise = null;
         this._lastStyleCss = null;
 
         this._volLabel = null;
@@ -67,16 +113,21 @@ export default class FloatingTopBarExtension extends Extension {
         this._dateMenu = null;
         this._clockDisplay = null;
         this._clockTextSignal = 0;
+        this._clockDisplayDestroySignal = 0;
         this._clockParentSignal = 0;
+        this._clockParentDestroySignal = 0;
         this._indicatorPad = null;
         this._indicatorPadSignal = 0;
+        this._indicatorPadDestroySignal = 0;
         this._syncingClockText = false;
         this._syncingIndicatorPad = false;
 
         this._batteryLabel = null;
+        this._batteryLabelDestroySignal = 0;
         this._savedBatteryEllipsize = null;
 
         this._retrySourceId = 0;
+        this._retryCount = 0;
 
         this._settingsSignal = this._settings.connect('changed', () => this._onSettingsChanged());
         this._themeContext = St.ThemeContext.get_for_stage(global.stage);
@@ -98,12 +149,14 @@ export default class FloatingTopBarExtension extends Extension {
             GLib.Source.remove(this._retrySourceId);
             this._retrySourceId = 0;
         }
-        this._cancelPendingDenseUpdate();
+        this._retryCount = 0;
 
         if (this._injectionManager) {
             this._injectionManager.clear();
             this._injectionManager = null;
         }
+        this._cancelPendingDenseUpdate();
+        this._pendingDense = false;
         this._responsiveActive = false;
         this._isDense = false;
 
@@ -111,11 +164,12 @@ export default class FloatingTopBarExtension extends Extension {
             this._settings.disconnect(this._settingsSignal);
             this._settingsSignal = 0;
         }
+        this._settings = null;
+
         if (this._themeContext && this._themeChangedSignal) {
             this._themeContext.disconnect(this._themeChangedSignal);
             this._themeChangedSignal = 0;
         }
-        this._settings = null;
 
         if (Main.panel) {
             Main.panel.remove_style_class_name('floating-topbar-styled');
@@ -133,6 +187,8 @@ export default class FloatingTopBarExtension extends Extension {
 
         this._restoreBatteryEllipsize();
         this._detachDateMenu();
+        this._syncingClockText = false;
+        this._syncingIndicatorPad = false;
         this._detachVolume();
         this._detachWifi();
         this._detachBluetooth();
@@ -149,15 +205,16 @@ export default class FloatingTopBarExtension extends Extension {
 
     _getCustomStyleFile() {
         if (!this._customStyleFile) {
-            const runtimeDir = GLib.get_user_runtime_dir() || GLib.get_tmp_dir();
-            GLib.mkdir_with_parents(runtimeDir, 0o700);
-            const path = GLib.build_filenamev([runtimeDir, 'floating-topbar-custom.css']);
+            const runtimeDir = GLib.get_user_runtime_dir();
+            if (!GLib.file_test(runtimeDir, GLib.FileTest.IS_DIR))
+                GLib.mkdir_with_parents(runtimeDir, 0o700);
+            const path = GLib.build_filenamev([runtimeDir, this._styleFileName]);
             this._customStyleFile = Gio.File.new_for_path(path);
         }
         return this._customStyleFile;
     }
 
-    _applyPanelStyle(force = false) {
+    async _applyPanelStyle(force = false) {
         if (!this._settings || !this._themeContext)
             return;
 
@@ -178,61 +235,93 @@ export default class FloatingTopBarExtension extends Extension {
             marginHorizontal: this._settings.get_int('margin-horizontal'),
         });
 
-        if (!force && css === this._lastStyleCss && theme === this._loadedTheme)
+        if (!force && css === this._lastStyleCss && theme === this._loadedTheme && !this._styleCancellable)
             return;
 
-        const file = this._getCustomStyleFile();
-        if (this._loadedTheme) {
-            try {
-                this._loadedTheme.unload_stylesheet(file);
-            } catch {
-                // Previous theme may already be disposed or not have this sheet loaded
-            }
+        if (this._styleCancellable) {
+            this._styleCancellable.cancel();
+            this._styleCancellable = null;
         }
 
-        // Write dynamic stylesheet to tmpfs runtime dir so other extensions
-        // clearing Main.panel.style (e.g. dash2dock-lite on window close) cannot wipe it.
-        file.replace_contents(
-            css,
-            null,
-            false,
-            Gio.FileCreateFlags.REPLACE_DESTINATION,
-            null,
-        );
+        const cancellable = new Gio.Cancellable();
+        this._styleCancellable = cancellable;
+        const file = this._getCustomStyleFile();
+        const bytes = new GLib.Bytes(new TextEncoder().encode(css));
 
-        this._loadedTheme = theme;
-        this._lastStyleCss = css;
-        theme.load_stylesheet(file);
+        // Write dynamic stylesheet asynchronously to user runtime dir so other
+        // extensions clearing Main.panel.style (e.g. dash2dock-lite) cannot wipe it.
+        const writePromise = replaceFileBytesAsync(file, bytes, cancellable);
+        this._styleWritePromise = writePromise;
+
+        try {
+            await writePromise;
+        } catch (e) {
+            if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                console.error(e, 'FloatingTopBar: failed to write custom stylesheet');
+            return;
+        } finally {
+            if (this._styleCancellable === cancellable)
+                this._styleCancellable = null;
+            if (this._styleWritePromise === writePromise)
+                this._styleWritePromise = null;
+        }
+
+        if (!this._settings || !this._themeContext || cancellable.is_cancelled())
+            return;
+
+        const currentTheme = this._themeContext.get_theme();
+        if (!currentTheme)
+            return;
+
+        if (this._loadedTheme)
+            this._loadedTheme.unload_stylesheet(file);
+
+        try {
+            currentTheme.load_stylesheet(file);
+            this._loadedTheme = currentTheme;
+            this._lastStyleCss = css;
+        } catch (e) {
+            console.error(e, 'FloatingTopBar: failed to load custom stylesheet');
+        }
     }
 
     _unloadPanelStylesheet() {
+        if (this._styleCancellable) {
+            this._styleCancellable.cancel();
+            this._styleCancellable = null;
+        }
+
         const file = this._customStyleFile;
-        const theme = this._loadedTheme ?? this._themeContext?.get_theme();
-        if (theme && file) {
-            try {
-                theme.unload_stylesheet(file);
-            } catch {
-                // Ignore if already unloaded
-            }
-        }
-        if (file) {
-            try {
-                file.delete(null);
-            } catch {
-                // Ignore if already deleted
-            }
-        }
+        const writePromise = this._styleWritePromise;
+        if (this._loadedTheme && file)
+            this._loadedTheme.unload_stylesheet(file);
+
         this._loadedTheme = null;
         this._lastStyleCss = null;
         this._customStyleFile = null;
+        this._styleWritePromise = null;
+        this._styleFileName = null;
+
+        if (file) {
+            Promise.resolve(writePromise)
+                .catch(() => {})
+                .then(() => deleteFileAsync(file))
+                .catch(e => {
+                    if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
+                        console.warn(`FloatingTopBar: failed to remove custom stylesheet: ${e.message}`);
+                });
+        }
     }
 
     _attachQuickSettingsLabels() {
+        if (!this._settings)
+            return;
         this._attachDateMenu();
 
-        const qs = Main.panel.statusArea.quickSettings;
+        const qs = Main.panel?.statusArea?.quickSettings;
         // QuickSettings populates indicators asynchronously during shell startup
-        if (!qs || !qs._volumeOutput || !qs._network) {
+        if ((!qs || !qs._volumeOutput || !qs._network) && this._retryCount < 25) {
+            this._retryCount++;
             this._retrySourceId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => {
                 this._retrySourceId = 0;
                 this._attachQuickSettingsLabels();
@@ -241,9 +330,11 @@ export default class FloatingTopBarExtension extends Extension {
             return;
         }
 
-        this._attachVolume(qs._volumeOutput);
-        this._attachWifi(qs._network);
-        if (qs._bluetooth)
+        if (qs?._volumeOutput && !this._volOutput)
+            this._attachVolume(qs._volumeOutput);
+        if (qs?._network && !this._netIndicator)
+            this._attachWifi(qs._network);
+        if (qs?._bluetooth && !this._btIndicator)
             this._attachBluetooth(qs._bluetooth);
         this._syncBatteryEllipsize();
     }
@@ -405,6 +496,11 @@ export default class FloatingTopBarExtension extends Extension {
             this._restoreBatteryEllipsize();
             this._batteryLabel = label;
             this._savedBatteryEllipsize = label.clutter_text.ellipsize;
+            this._batteryLabelDestroySignal = label.connect('destroy', () => {
+                this._batteryLabel = null;
+                this._batteryLabelDestroySignal = 0;
+                this._savedBatteryEllipsize = null;
+            });
         }
         const responsive = this._settings?.get_boolean('responsive-layout') ?? false;
         label.clutter_text.ellipsize = responsive
@@ -413,12 +509,13 @@ export default class FloatingTopBarExtension extends Extension {
     }
 
     _restoreBatteryEllipsize() {
-        if (this._batteryLabel?.clutter_text && this._savedBatteryEllipsize !== null) {
-            try {
-                this._batteryLabel.clutter_text.ellipsize = this._savedBatteryEllipsize;
-            } catch {
-                // Label may already be disposed
+        if (this._batteryLabel) {
+            if (this._batteryLabelDestroySignal) {
+                GObject.signal_handler_disconnect(this._batteryLabel, this._batteryLabelDestroySignal);
+                this._batteryLabelDestroySignal = 0;
             }
+            if (this._batteryLabel.clutter_text && this._savedBatteryEllipsize !== null)
+                this._batteryLabel.clutter_text.ellipsize = this._savedBatteryEllipsize;
         }
         this._batteryLabel = null;
         this._savedBatteryEllipsize = null;
@@ -435,10 +532,20 @@ export default class FloatingTopBarExtension extends Extension {
         if (this._clockDisplay) {
             this._clockTextSignal = this._clockDisplay.connect('notify::text', () =>
                 this._onClockTextChanged());
+            this._clockDisplayDestroySignal = this._clockDisplay.connect('destroy', () => {
+                this._clockDisplay = null;
+                this._clockTextSignal = 0;
+                this._clockDisplayDestroySignal = 0;
+            });
         }
         if (dateMenu.container) {
             this._clockParentSignal = dateMenu.container.connect('notify::parent', () =>
                 this._syncIndicatorPad());
+            this._clockParentDestroySignal = dateMenu.container.connect('destroy', () => {
+                this._clockParentSignal = 0;
+                this._clockParentDestroySignal = 0;
+                this._dateMenu = null;
+            });
         }
         const clockBox = this._clockDisplay?.get_parent();
         if (clockBox) {
@@ -447,6 +554,11 @@ export default class FloatingTopBarExtension extends Extension {
                 this._indicatorPad = firstChild;
                 this._indicatorPadSignal = firstChild.connect('notify::visible', () =>
                     this._syncIndicatorPad());
+                this._indicatorPadDestroySignal = firstChild.connect('destroy', () => {
+                    this._indicatorPad = null;
+                    this._indicatorPadSignal = 0;
+                    this._indicatorPadDestroySignal = 0;
+                });
             }
         }
         this._syncDateMenu();
@@ -497,34 +609,40 @@ export default class FloatingTopBarExtension extends Extension {
     }
 
     _detachDateMenu() {
-        if (this._clockTextSignal && this._clockDisplay) {
-            GObject.signal_handler_disconnect(this._clockDisplay, this._clockTextSignal);
-            this._clockTextSignal = 0;
+        if (this._clockDisplay) {
+            if (this._clockTextSignal) {
+                GObject.signal_handler_disconnect(this._clockDisplay, this._clockTextSignal);
+                this._clockTextSignal = 0;
+            }
+            if (this._clockDisplayDestroySignal) {
+                GObject.signal_handler_disconnect(this._clockDisplay, this._clockDisplayDestroySignal);
+                this._clockDisplayDestroySignal = 0;
+            }
+            const raw = this._dateMenu?._clock?.clock;
+            if (raw && raw !== this._clockDisplay.text)
+                this._clockDisplay.text = raw;
         }
-        if (this._clockParentSignal && this._dateMenu?.container) {
-            GObject.signal_handler_disconnect(this._dateMenu.container, this._clockParentSignal);
-            this._clockParentSignal = 0;
-        }
-        if (this._indicatorPadSignal && this._indicatorPad) {
-            GObject.signal_handler_disconnect(this._indicatorPad, this._indicatorPadSignal);
-            this._indicatorPadSignal = 0;
-        }
-
-        if (this._clockDisplay && this._dateMenu?._clock?.clock) {
-            try {
-                const raw = this._dateMenu._clock.clock;
-                if (raw && raw !== this._clockDisplay.text)
-                    this._clockDisplay.text = raw;
-            } catch {
-                // Clock label may already be disposed
+        if (this._dateMenu?.container) {
+            if (this._clockParentSignal) {
+                GObject.signal_handler_disconnect(this._dateMenu.container, this._clockParentSignal);
+                this._clockParentSignal = 0;
+            }
+            if (this._clockParentDestroySignal) {
+                GObject.signal_handler_disconnect(this._dateMenu.container, this._clockParentDestroySignal);
+                this._clockParentDestroySignal = 0;
             }
         }
-        if (this._indicatorPad && this._dateMenu) {
-            try {
+        if (this._indicatorPad) {
+            if (this._indicatorPadSignal) {
+                GObject.signal_handler_disconnect(this._indicatorPad, this._indicatorPadSignal);
+                this._indicatorPadSignal = 0;
+            }
+            if (this._indicatorPadDestroySignal) {
+                GObject.signal_handler_disconnect(this._indicatorPad, this._indicatorPadDestroySignal);
+                this._indicatorPadDestroySignal = 0;
+            }
+            if (this._dateMenu)
                 this._indicatorPad.visible = Boolean(this._dateMenu._indicator?.visible);
-            } catch {
-                // Ignore if disposed
-            }
         }
 
         this._indicatorPad = null;
@@ -580,9 +698,9 @@ export default class FloatingTopBarExtension extends Extension {
     }
 
     _syncVolume() {
-        if (!this._volLabel || !this._volOutput)
+        if (!this._volLabel || !this._volOutput || !this._settings)
             return;
-        if (this._settings && !this._settings.get_boolean('show-volume-percentage')) {
+        if (!this._settings.get_boolean('show-volume-percentage')) {
             this._volLabel.visible = false;
             return;
         }
@@ -644,13 +762,16 @@ export default class FloatingTopBarExtension extends Extension {
         }
 
         this._nmCancellable = new Gio.Cancellable();
-        this._initNmClient().catch(() => {});
+        this._initNmClient(this._nmCancellable).catch(e => {
+            if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                console.error(e, 'FloatingTopBar: failed to initialize NetworkManager client');
+        });
     }
 
-    async _initNmClient() {
+    async _initNmClient(cancellable) {
         const client = this._netIndicator?._client
-            ?? await NM.Client.new_async(this._nmCancellable);
-        if (!client || !this._wifiLabel)
+            ?? await createNmClientAsync(cancellable);
+        if (!client || !this._wifiLabel || !this._settings || cancellable.is_cancelled())
             return;
         this._nmClient = client;
         this._nmSignals = [
@@ -701,9 +822,9 @@ export default class FloatingTopBarExtension extends Extension {
     }
 
     _syncWifi() {
-        if (!this._wifiLabel || !this._netIndicator)
+        if (!this._wifiLabel || !this._netIndicator || !this._settings)
             return;
-        if (this._settings && !this._settings.get_boolean('show-wifi-percentage')) {
+        if (!this._settings.get_boolean('show-wifi-percentage')) {
             this._wifiLabel.visible = false;
             return;
         }
@@ -742,8 +863,8 @@ export default class FloatingTopBarExtension extends Extension {
         if (this._netIconSignals.length && this._netIndicator?._primaryIndicator) {
             for (const id of this._netIconSignals)
                 GObject.signal_handler_disconnect(this._netIndicator._primaryIndicator, id);
-            this._netIconSignals = [];
         }
+        this._netIconSignals = [];
         if (this._wifiLabel) {
             this._wifiLabel.destroy();
             this._wifiLabel = null;
@@ -795,13 +916,8 @@ export default class FloatingTopBarExtension extends Extension {
     }
 
     _rebindUpDevices() {
-        for (const [dev, id] of this._upDevSignals) {
-            try {
-                GObject.signal_handler_disconnect(dev, id);
-            } catch {
-                // Device may already be disposed
-            }
-        }
+        for (const [dev, id] of this._upDevSignals)
+            GObject.signal_handler_disconnect(dev, id);
         this._upDevSignals = [];
 
         if (this._upClient) {
@@ -816,9 +932,9 @@ export default class FloatingTopBarExtension extends Extension {
     }
 
     _syncBluetooth() {
-        if (!this._btLabel || !this._btIndicator)
+        if (!this._btLabel || !this._btIndicator || !this._settings)
             return;
-        if (this._settings && !this._settings.get_boolean('show-bluetooth-percentage')) {
+        if (!this._settings.get_boolean('show-bluetooth-percentage')) {
             this._btLabel.visible = false;
             return;
         }
@@ -855,13 +971,8 @@ export default class FloatingTopBarExtension extends Extension {
     }
 
     _detachBluetooth() {
-        for (const [dev, id] of this._upDevSignals) {
-            try {
-                GObject.signal_handler_disconnect(dev, id);
-            } catch {
-                // Ignore disposed device
-            }
-        }
+        for (const [dev, id] of this._upDevSignals)
+            GObject.signal_handler_disconnect(dev, id);
         this._upDevSignals = [];
 
         if (this._upClient) {

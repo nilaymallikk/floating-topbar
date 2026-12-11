@@ -96,7 +96,7 @@ export default class FloatingTopBarPreferences extends ExtensionPreferences {
         };
 
         const addOpacityRow = (group, {key, title, subtitle}) => {
-            const row = new Adw.ActionRow({title, subtitle});
+            const row = new Adw.ActionRow({title, subtitle, use_markup: false});
             const box = new Gtk.Box({
                 orientation: Gtk.Orientation.HORIZONTAL,
                 spacing: 10,
@@ -338,6 +338,7 @@ export default class FloatingTopBarPreferences extends ExtensionPreferences {
         const resetRow = new Adw.ActionRow({
             title: 'Reset to defaults',
             subtitle: 'Restore all Floating Top Bar settings to their default values',
+            use_markup: false,
         });
         const resetButton = new Gtk.Button({
             label: 'Reset',
