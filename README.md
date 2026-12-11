@@ -19,7 +19,7 @@ Floating rounded translucent top bar extension for GNOME Shell 51 with live cust
 
 ### Option 1: GNOME Extensions (extensions.gnome.org)
 
-Install directly from [GNOME Extensions](https://extensions.gnome.org/extension/EGO_ID_PLACEHOLDER/floating-topbar/) *(replace `EGO_ID_PLACEHOLDER` once the EGO submission is approved)*.
+Install directly from [GNOME Extensions](https://extensions.gnome.org/extension/EGO_ID_PLACEHOLDER/floating-topbar/)
 
 ### Option 2: Install from GitHub Release
 
